@@ -1,14 +1,15 @@
-// 今年用・更新時はバージョンを上げてください（古いキャッシュを自動削除します）
-const CACHE_NAME = 'komimap-c109-v1';
+const CACHE_NAME = 'comiket-map-v2';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
   './css/style.css',
   './js/db.js',
   './js/app.js',
-  './manifest.json'
+  './manifest.json',
+  'https://unpkg.com/@panzoom/panzoom@4.5.1/dist/panzoom.min.js'
 ];
 
+// インストール時にコア資産をキャッシュ
 self.addEventListener('install', (e) => {
   e.waitUntil(
     caches.open(CACHE_NAME).then((cache) => cache.addAll(ASSETS_TO_CACHE))
@@ -16,25 +17,22 @@ self.addEventListener('install', (e) => {
   self.skipWaiting();
 });
 
+// 古いキャッシュの削除
 self.addEventListener('activate', (e) => {
   e.waitUntil(
-    caches.keys().then((keys) =>
-      Promise.all(
+    caches.keys().then((keys) => {
+      return Promise.all(
         keys.map((key) => {
           if (key !== CACHE_NAME) return caches.delete(key);
         })
-      )
-    ).then(() => self.clients.claim())
+      );
+    }).then(() => self.clients.claim())
   );
 });
 
+// Fetch時のキャッシュ＆ネットワーク制御
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
-
-  // GAS API はキャッシュせずネットワーク優先（オフライン対策はアプリ側 IndexedDB で行う）
-  if (url.hostname.includes('script.google.com') || url.hostname.includes('script.googleusercontent.com')) {
-    return;
-  }
 
   // X(Twitter)画像はオフライン時にエラーを返してフォールバック
   if (url.hostname.includes('twimg.com') || url.hostname.includes('pbs.twimg.com')) {
@@ -44,18 +42,16 @@ self.addEventListener('fetch', (e) => {
     }
   }
 
-  // 静的資産は Stale-While-Revalidate
+  // Stale-While-Revalidate 戦略
   e.respondWith(
     caches.match(e.request).then((cachedResponse) => {
-      const fetchPromise = fetch(e.request)
-        .then((networkResponse) => {
-          if (networkResponse && networkResponse.status === 200 && e.request.method === 'GET') {
-            const responseToCache = networkResponse.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(e.request, responseToCache));
-          }
-          return networkResponse;
-        })
-        .catch(() => cachedResponse);
+      const fetchPromise = fetch(e.request).then((networkResponse) => {
+        if (networkResponse && networkResponse.status === 200 && e.request.method === 'GET') {
+          const responseToCache = networkResponse.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(e.request, responseToCache));
+        }
+        return networkResponse;
+      }).catch(() => cachedResponse);
 
       return cachedResponse || fetchPromise;
     })
