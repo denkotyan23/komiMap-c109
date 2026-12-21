@@ -1,62 +1,400 @@
-/* 未送信バッジ */
-.pending-badge {
-  font-size: 11px;
-  padding: 3px 7px;
-  border-radius: 10px;
-  background: #ff9800;
-  color: #000;
-  font-weight: bold;
-}
-.pending-badge.hidden {
-  display: none;
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; display: flex; flex-direction: column; height: 100vh; overflow: hidden; background: #121212; color: #fff; }
+
+/* ヘッダー全体の設定（2段構成） */
+header {
+  display: flex;
+  flex-direction: column; /* 縦に2段並べる */
+  padding: 8px 12px;
+  background: #1f1f1f;
+  border-bottom: 1px solid #333;
+  gap: 8px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
+  z-index: 100;
 }
 
-/* 3段目: 検索・フィルタバー */
-.header-filters {
+/* 1段目: タイトル、ステータス、ユーザー切替、同期ボタン */
+.header-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  width: 100%;
+}
+
+.header-left {
   display: flex;
   align-items: center;
   gap: 8px;
-  width: 100%;
-  font-size: 12px;
+  flex-shrink: 0;
 }
 
-#search-input {
-  flex: 1;
-  min-width: 120px;
-  padding: 5px 8px;
-  border-radius: 4px;
-  border: 1px solid #444;
-  background: #2a2a2a;
-  color: #fff;
-  font-size: 12px;
-}
-
-.filter-toggle {
+.header-right {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 8px;
+}
+
+h1 {
+  font-size: 16px;
   white-space: nowrap;
-  color: #ddd;
+  margin: 0;
+}
+
+#status-badge { font-size: 12px; padding: 4px 8px; border-radius: 12px; font-weight: bold; }
+#status-badge.online { background: #2e7d32; color: #fff; }
+#status-badge.offline { background: #c62828; color: #fff; }
+#sync-btn { background: #0288d1; color: #fff; border: none; padding: 6px 12px; border-radius: 4px; font-weight: bold; cursor: pointer; }
+
+/* 2段目: マップ切替ボタンエリア */
+.header-bottom {
+  width: 100%;
+}
+
+/* マップ切替ボタン群 */
+.map-selector {
+  display: flex;
+  width: 100%;
+  gap: 6px; /* ボタン同士の間隔 */
+}
+
+/* マップ切替ボタンの基本スタイル（スマホで押しやすく調整） */
+.map-btn {
+  flex: 1;                /* 4つのボタンを等幅で画面いっぱいに広げる */
+  padding: 10px 0;        /* 指で押しやすい高さ */
+  font-size: 14px;        /* 文字サイズを拡大 */
+  font-weight: bold;
+  text-align: center;
+  background: #333333;
+  color: #cccccc;
+  border: 1px solid #555555;
+  border-radius: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.2s ease;
+  touch-action: manipulation; /* スマホでのタップ反応速度向上 */
+}
+
+.map-btn:hover {
+  background: #444444;
+}
+
+/* 選択中かつ「土曜日」の場合（青） */
+.map-btn.active.map-sat {
+  background: #0288d1 !important;
+  color: #ffffff !important;
+  border-color: #00b0ff !important;
+  box-shadow: 0 0 8px rgba(2, 136, 209, 0.7);
+}
+
+/* 選択中かつ「日曜日」の場合（赤） */
+.map-btn.active.map-sun {
+  background: #d32f2f !important;
+  color: #ffffff !important;
+  border-color: #ff5252 !important;
+  box-shadow: 0 0 8px rgba(211, 47, 47, 0.7);
+}
+
+/* ユーザー切り替えボタン */
+.user-selector {
+  display: flex;
+  gap: 4px;
+}
+
+.user-btn {
+  background: #2a2a2a;
+  color: #aaa;
+  border: 1px solid #444;
+  padding: 4px 10px;
+  border-radius: 4px;
+  font-size: 12px;
+  font-weight: bold;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.user-btn.active {
+  background: #ff9800 !important;
+  color: #fff !important;
+  border-color: #ffe082 !important;
+  box-shadow: 0 0 8px rgba(255, 152, 0, 0.6);
+}
+
+main { flex: 1; display: flex; flex-direction: column; height: calc(100vh - 90px); }
+
+/* マップ描画エリア */
+#map-section {
+  flex: 1.2;
+  position: relative;
+  overflow: hidden;
+  background: #e0e0e0;
+  touch-action: none;
+}
+
+#map-viewport {
+  width: 100%;
+  height: 100%;
+}
+
+/* マップキャンバス領域 */
+#map-container {
+  position: relative;
+  display: inline-block;
+  transform-origin: 0 0 !important; /* 原点を左上に固定して計算ズレを防ぐ */
+  min-width: 2000px;
+  min-height: 2000px;
+  background: #ffffff;
+}
+
+#pin-layer {
+  position: absolute;
+  top: 0; left: 0;
+  width: 100%; height: 100%;
+  pointer-events: none;
+}
+
+/* マスのデザイン */
+.map-pin {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  width: 11px;
+  height: 11px;
+  background-color: #ffffff;
+  color: #000000;
+  border: 1px solid #333333;
+  border-radius: 1px;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  font-size: 7px;
+  font-weight: bold;
+  pointer-events: auto;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+/* タップヒットボックスの拡張（押しやすくする） */
+.map-pin::before {
+  content: '';
+  position: absolute;
+  top: -6px;
+  bottom: -6px;
+  left: -6px;
+  right: -6px;
+}
+
+/* 優先度（5〜1）ごとの背景色 */
+.map-pin.prio-5 { background-color: #d50000 !important; color: #ffffff !important; font-weight: bold; box-shadow: 0 0 6px rgba(213, 0, 0, 0.8); }
+.map-pin.prio-4 { background-color: #ff5252 !important; color: #ffffff !important; }
+.map-pin.prio-3 { background-color: #ff9800 !important; color: #ffffff !important; }
+.map-pin.prio-2 { background-color: #ffeb3b !important; color: #000000 !important; }
+.map-pin.prio-1 { background-color: #80d8ff !important; color: #000000 !important; }
+
+/* 選択中のマスの強調表示 */
+.map-pin.selected {
+  border: 2px solid #ffd900 !important;
+  box-shadow: 0 0 10px rgba(238, 255, 0, 0.9);
+  transform: translate(-50%, -50%) scale(1.4);
+  z-index: 20;
+}
+
+.map-pin.bought {
+  background-color: #555555 !important;
+  color: #aaaaaa !important;
+  border-color: #777777 !important;
+  box-shadow: none !important;
+  opacity: 0.6;
+}
+
+/* リスト領域のスタイル */
+#list-section { flex: 1; overflow-y: auto; background: #1e1e1e; padding: 12px; border-top: 1px solid #333; }
+#list-section h2 { font-size: 14px; color: #888; margin-bottom: 8px; }
+#circle-list { list-style: none; }
+.circle-card { display: flex; align-items: center; background: #2c2c2c; padding: 10px; margin-bottom: 8px; border-radius: 8px; }
+.circle-card.bought { opacity: 0.5; text-decoration: line-through; }
+.circle-img { width: 55px; height: 55px; object-fit: cover; border-radius: 4px; margin-right: 12px; background: #333; flex-shrink: 0; }
+.circle-info { flex: 1; }
+.circle-booth { font-size: 12px; color: #ffb74d; font-weight: bold; }
+.circle-name { font-size: 15px; font-weight: bold; margin: 2px 0; }
+.item-name { font-size: 13px; color: #ccc; }
+.item-price { font-size: 13px; color: #81c784; font-weight: bold; }
+.buy-chk { transform: scale(1.6); margin-left: 12px; cursor: pointer; }
+
+/* 詳細カードのスタイル調整 */
+.detail-card {
+  position: fixed;
+  bottom: 20px;
+  right: 20px;
+  width: 320px;
+  background: rgba(30, 30, 30, 0.95);
+  border: 1px solid #444;
+  border-radius: 12px;
+  padding: 16px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+  backdrop-filter: blur(8px);
+  color: #fff;
+  z-index: 1000;
+  transition: all 0.3s ease;
+}
+
+.detail-card.hidden { display: none; }
+
+.close-btn {
+  position: absolute;
+  top: 10px;
+  right: 12px;
+  background: none;
+  border: none;
+  color: #888;
+  font-size: 20px;
+  cursor: pointer;
+}
+.close-btn:hover { color: #fff; }
+
+.card-header { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.circle-booth { font-size: 14px; font-weight: bold; background: #333; padding: 2px 8px; border-radius: 4px; color: #00e676; }
+
+.circle-list-container {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-height: 60vh;
+  overflow-y: auto;
+  margin-top: 8px;
+}
+
+.circle-item-block {
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid #444;
+  border-radius: 8px;
+  padding: 10px;
+}
+
+.circle-item-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border-bottom: 1px solid #444;
+  padding-bottom: 4px;
+  margin-bottom: 6px;
+}
+
+.circle-side-tag {
+  font-size: 11px;
+  font-weight: bold;
+  background: #00897b;
+  color: #fff;
+  padding: 2px 6px;
+  border-radius: 4px;
+}
+
+.circle-item-prio { font-size: 10px; padding: 2px 6px; border-radius: 4px; }
+.circle-title { margin: 2px 0; font-size: 16px; font-weight: bold; }
+.circle-author { font-size: 12px; color: #aaa; margin-bottom: 8px; }
+
+.card-body { display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
+.info-row { display: flex; justify-content: space-between; gap: 8px; }
+.info-row .label { color: #888; white-space: nowrap; }
+.info-row .value { color: #eee; text-align: right; word-break: break-word; }
+.info-row .link { color: #29b6f6; text-decoration: none; }
+.info-row .link:hover { text-decoration: underline; }
+
+/* 画像閲覧モーダル */
+.image-modal {
+  position: fixed;
+  top: 0; left: 0;
+  width: 100vw; height: 100vh;
+  z-index: 2000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.image-modal.hidden { display: none; }
+
+.image-modal-overlay {
+  position: absolute;
+  top: 0; left: 0;
+  width: 100%; height: 100%;
+  background: rgba(0, 0, 0, 0.85);
+  backdrop-filter: blur(4px);
+}
+
+.image-modal-content {
+  position: relative;
+  max-width: 90vw;
+  max-height: 90vh;
+  z-index: 2001;
+}
+
+.image-modal-content img {
+  max-width: 100%;
+  max-height: 85vh;
+  object-fit: contain;
+  border-radius: 8px;
+  box-shadow: 0 10px 30px rgba(0,0,0,0.8);
+}
+
+.image-modal-close {
+  position: absolute;
+  top: -40px;
+  right: 0;
+  background: none;
+  border: none;
+  color: #fff;
+  font-size: 32px;
   cursor: pointer;
 }
 
-.last-sync-text {
+.btn-image-view {
+  background: #0288d1;
+  color: #fff;
+  border: none;
+  padding: 3px 8px;
+  border-radius: 4px;
   font-size: 11px;
-  color: #888;
-  white-space: nowrap;
+  cursor: pointer;
+  margin-top: 2px;
+}
+.btn-image-view:hover { background: #039be5; }
+
+/* 購入済みの詳細カードアイテム */
+.circle-item-block.bought {
+  opacity: 0.55;
+  background: rgba(0, 0, 0, 0.4);
 }
 
-/* 検索・フィルタに一致しないピンを薄く表示 */
-.map-pin.dimmed {
-  opacity: 0.18;
+.circle-item-block.bought .circle-title {
+  text-decoration: line-through;
+  color: #aaa;
 }
 
-/* スマホ幅での詳細カード調整 */
-@media (max-width: 480px) {
-  .detail-card {
-    left: 10px;
-    right: 10px;
-    bottom: 10px;
-    width: auto;
-  }
+/* チェックボックスのデザイン調整 */
+.buy-chk {
+  transform: scale(1.2);
+  accent-color: #4caf50;
+  cursor: pointer;
+  vertical-align: middle;
+}
+
+/* ローディングスピナー（グルグル回るマーク） */
+.spinner {
+  width: 16px;
+  height: 16px;
+  border: 2px solid rgba(255, 255, 255, 0.3);
+  border-top-color: #00e676; /* 緑色の光るリング */
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+/* 非表示用クラス */
+.spinner.hidden {
+  display: none !important;
+}
+
+/* 回転アニメーション */
+@keyframes spin {
+  0% { transform: rotate(0deg); }
+  100% { transform: rotate(360deg); }
 }
