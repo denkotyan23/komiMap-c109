@@ -1,13 +1,12 @@
-// GASの「ウェブアプリ URL」（今年用にデプロイしたURLに差し替えてください）
+// GASの「ウェブアプリ URL」
 const GAS_API_URL = "https://script.google.com/macros/s/AKfycbzuVgVwjnKSfN3e2gWen2mWZ_c_mj-uQ4Ec_r1wS6ShJv3hzOQzgzbWPHMvdzTD8Ik1/exec";
 
 let selectedSname = null;
 let currentMapPrefix = "w12"; // エリア (w12, s12, e123, e7)
 let currentDay = "土";          // 曜日 ("土" または "日")
 let currentUser = "user1";     // 選択中のユーザー ("user1" または "user2")
-let searchQuery = "";
-let unboughtOnly = false;
 
+// メモリ上に最新データを保持する変数
 let cachedMapsData = [];
 let cachedUsersData = {};
 
@@ -21,8 +20,11 @@ let isDragging = false;
 let initialPinchDistance = null;
 let initialScale = 1;
 
-// 通信スピナー制御
-let activeRequests = 0;
+// ----------------------------------
+// スピナー表示制御ヘルパー
+// ----------------------------------
+let activeRequests = 0; // 通信カウント（重なり対策）
+
 function showLoading() {
   activeRequests++;
   const spinner = document.getElementById("loading-spinner");
@@ -37,39 +39,6 @@ function hideLoading() {
   }
 }
 
-// XSS対策: HTMLエスケープ
-function escapeHtml(str) {
-  return String(str ?? "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
-
-// 安全なURL判定（http/httpsのみ許可）
-function sanitizeUrl(rawUrl) {
-  const trimmed = String(rawUrl ?? "").trim();
-  if (!trimmed) return "";
-  try {
-    const parsed = new URL(trimmed);
-    return parsed.protocol === "http:" || parsed.protocol === "https:" ? parsed.href : "";
-  } catch {
-    return "";
-  }
-}
-
-function isTruthyBought(val) {
-  return val === true || String(val).toUpperCase() === "TRUE";
-}
-
-function formatTime(isoStr) {
-  if (!isoStr) return "未同期";
-  const d = new Date(isoStr);
-  if (Number.isNaN(d.getTime())) return "未同期";
-  return `${d.getHours().toString().padStart(2, "0")}:${d.getMinutes().toString().padStart(2, "0")}更新`;
-}
-
 document.addEventListener("DOMContentLoaded", async () => {
   // 1. マップ切替ボタン（土/日 & エリア）
   const mapButtons = document.querySelectorAll(".map-btn");
@@ -77,7 +46,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     btn.addEventListener("click", (e) => {
       const targetMap = e.target.dataset.map;
       if (currentMapPrefix === targetMap) {
-        currentDay = currentDay === "土" ? "日" : "土";
+        currentDay = (currentDay === "土") ? "日" : "土";
       } else {
         currentMapPrefix = targetMap;
       }
@@ -99,78 +68,62 @@ document.addEventListener("DOMContentLoaded", async () => {
     });
   });
 
-  // 2. ユーザー切替ボタン
+  // 2. ユーザー切替ボタン (user1 / user2)
   const userButtons = document.querySelectorAll(".user-btn");
   userButtons.forEach((btn) => {
     btn.addEventListener("click", (e) => {
       currentUser = e.target.dataset.user;
-      userButtons.forEach((b) => b.classList.toggle("active", b.dataset.user === currentUser));
+      userButtons.forEach((b) => {
+        b.classList.toggle("active", b.dataset.user === currentUser);
+      });
       deselectCircle();
       renderApp();
     });
   });
 
-  // 3. 検索・フィルタ
-  const searchInput = document.getElementById("search-input");
-  if (searchInput) {
-    searchInput.addEventListener("input", (e) => {
-      searchQuery = e.target.value.trim().toLowerCase();
-      renderApp();
-    });
-  }
-
-  const unboughtChk = document.getElementById("unbought-only-chk");
-  if (unboughtChk) {
-    unboughtChk.addEventListener("change", (e) => {
-      unboughtOnly = e.target.checked;
-      renderApp();
-    });
-  }
-
-  // 4. マップ操作セットアップ
+  // 3. マップ操作セットアップ
   setupMapTransform();
 
-  // 5. データ読み込み＆初期描画
+  // 4. データ読み込み＆初期描画
   await refreshData();
-  await updatePendingBadge();
-  const lastSync = await getMeta("lastSyncAt");
-  updateLastSyncText(lastSync);
 
-  // 6. 同期ボタン（未送信キューを先に送ってから最新取得）
+  // 5. 同期ボタン
   const syncBtn = document.getElementById("sync-btn");
   if (syncBtn) {
     syncBtn.addEventListener("click", async () => {
       syncBtn.disabled = true;
       syncBtn.textContent = "同期中...";
-      await flushPendingQueue();
-      await syncWithGAS(true);
+      await syncWithGAS();
       renderApp();
       syncBtn.disabled = false;
       syncBtn.textContent = "同期";
     });
   }
 
-  // 7. カードを閉じるボタン
+  // 6. カードを閉じるボタン
   const closeBtn = document.getElementById("card-close-btn");
-  if (closeBtn) closeBtn.addEventListener("click", deselectCircle);
+  if (closeBtn) {
+    closeBtn.addEventListener("click", deselectCircle);
+  }
 
-  // 8. 画像モーダルの閉じる制御
+  // 7. 画像モーダルの閉じる制御
   const imgModal = document.getElementById("image-modal");
   const imgCloseBtn = document.getElementById("image-modal-close");
   const imgOverlay = document.querySelector(".image-modal-overlay");
-  const closeImageModal = () => imgModal && imgModal.classList.add("hidden");
+
+  const closeImageModal = () => {
+    if (imgModal) imgModal.classList.add("hidden");
+  };
+
   if (imgCloseBtn) imgCloseBtn.addEventListener("click", closeImageModal);
   if (imgOverlay) imgOverlay.addEventListener("click", closeImageModal);
 
-  // 9. オンライン復帰時に未送信キューを自動再送
-  window.addEventListener("online", async () => {
-    updateStatusBadge();
-    await flushPendingQueue();
-  });
+  window.addEventListener("online", updateStatusBadge);
   window.addEventListener("offline", updateStatusBadge);
   updateStatusBadge();
 });
 
+// マップ移動・ズーム設定
 function setupMapTransform() {
   const section = document.getElementById("map-section");
   const container = document.getElementById("map-container");
@@ -181,19 +134,24 @@ function setupMapTransform() {
   };
   updateTransform();
 
+  // 1. マウスホイール
   section.addEventListener("wheel", (e) => {
     e.preventDefault();
     const rect = section.getBoundingClientRect();
     const mouseX = e.clientX - rect.left;
     const mouseY = e.clientY - rect.top;
+
     const zoomFactor = e.deltaY < 0 ? 1.15 : 1 / 1.15;
     const newScale = Math.min(Math.max(scale * zoomFactor, 0.2), 5);
+
     pointX = mouseX - (mouseX - pointX) * (newScale / scale);
     pointY = mouseY - (mouseY - pointY) * (newScale / scale);
     scale = newScale;
+
     updateTransform();
   }, { passive: false });
 
+  // 2. マウスドラッグ操作
   section.addEventListener("mousedown", (e) => {
     if (e.button !== 0) return;
     isDragging = true;
@@ -212,6 +170,7 @@ function setupMapTransform() {
     isDragging = false;
   });
 
+  // 3. タッチ操作
   section.addEventListener("touchstart", (e) => {
     if (e.touches.length === 1) {
       isDragging = true;
@@ -239,13 +198,17 @@ function setupMapTransform() {
         e.touches[0].clientX - e.touches[1].clientX,
         e.touches[0].clientY - e.touches[1].clientY
       );
+
       const rect = section.getBoundingClientRect();
       const pinchCenterX = (e.touches[0].clientX + e.touches[1].clientX) / 2 - rect.left;
       const pinchCenterY = (e.touches[0].clientY + e.touches[1].clientY) / 2 - rect.top;
+
       const newScale = Math.min(Math.max(initialScale * (dist / initialPinchDistance), 0.2), 5);
+
       pointX = pinchCenterX - (pinchCenterX - pointX) * (newScale / scale);
       pointY = pinchCenterY - (pinchCenterY - pointY) * (newScale / scale);
       scale = newScale;
+
       updateTransform();
     }
   }, { passive: false });
@@ -268,23 +231,6 @@ function updateStatusBadge() {
   badge.className = navigator.onLine ? "online" : "offline";
 }
 
-function updateLastSyncText(isoStr) {
-  const el = document.getElementById("last-sync-text");
-  if (el) el.textContent = formatTime(isoStr);
-}
-
-async function updatePendingBadge() {
-  const badge = document.getElementById("pending-badge");
-  if (!badge) return;
-  const list = await getPendingUpdates();
-  if (list.length > 0) {
-    badge.textContent = `未送信 ${list.length}`;
-    badge.classList.remove("hidden");
-  } else {
-    badge.classList.add("hidden");
-  }
-}
-
 async function refreshData() {
   showLoading();
   try {
@@ -292,7 +238,7 @@ async function refreshData() {
     cachedUsersData = (await getAllData("users")) || {};
 
     if (!cachedMapsData || cachedMapsData.length === 0) {
-      await syncWithGAS(false);
+      await syncWithGAS();
     } else {
       renderApp();
     }
@@ -301,19 +247,12 @@ async function refreshData() {
   }
 }
 
-async function syncWithGAS(forceNoCache = false) {
-  if (!navigator.onLine) {
-    alert("オフラインのため同期できません。");
-    return;
-  }
+async function syncWithGAS() {
+  if (!navigator.onLine) return alert("オフラインのため同期できません。");
   showLoading();
   try {
-    const url = forceNoCache ? `${GAS_API_URL}?nocache=1` : GAS_API_URL;
-    const res = await fetch(url);
+    const res = await fetch(GAS_API_URL);
     const data = await res.json();
-    if (data.status === "error") {
-      throw new Error(data.message || "GAS error");
-    }
     if (data.maps) {
       cachedMapsData = data.maps;
       await saveData("maps", data.maps);
@@ -322,53 +261,14 @@ async function syncWithGAS(forceNoCache = false) {
       cachedUsersData = data.users;
       await saveData("users", data.users);
     }
-    const nowIso = data.updatedAt || new Date().toISOString();
-    await setMeta("lastSyncAt", nowIso);
-    updateLastSyncText(nowIso);
   } catch (err) {
     console.error("GAS同期エラー:", err);
-    alert("同期に失敗しました。電波状況を確認してください。");
   } finally {
     hideLoading();
   }
 }
 
-// 未送信キューのフラッシュ
-async function flushPendingQueue() {
-  if (!navigator.onLine) return;
-  const queue = await getPendingUpdates();
-  if (queue.length === 0) return;
-
-  showLoading();
-  try {
-    for (const item of queue) {
-      try {
-        const res = await fetch(GAS_API_URL, {
-          method: "POST",
-          headers: { "Content-Type": "text/plain;charset=utf-8" },
-          body: JSON.stringify({
-            userName: item.userName,
-            map: item.map,
-            sname: item.sname,
-            circleName: item.circleName,
-            isBought: item.isBought
-          })
-        });
-        const json = await res.json();
-        if (json.status === "success" || json.status === "not_found") {
-          await removePendingUpdate(item.key);
-        }
-      } catch (err) {
-        console.error("再送失敗:", err);
-        break;
-      }
-    }
-  } finally {
-    hideLoading();
-    await updatePendingBadge();
-  }
-}
-
+// アプリメイン描画
 function renderApp() {
   const pinLayer = document.getElementById("pin-layer");
   if (!pinLayer) return;
@@ -383,7 +283,9 @@ function renderApp() {
   const userMap = new Map();
   userList.forEach((u) => {
     const snameStr = String(u.sname);
-    if (!userMap.has(snameStr)) userMap.set(snameStr, []);
+    if (!userMap.has(snameStr)) {
+      userMap.set(snameStr, []);
+    }
     userMap.get(snameStr).push(u);
   });
 
@@ -403,27 +305,22 @@ function renderApp() {
         const p = parseInt(info.優先度, 10);
         if (p > maxPrio) maxPrio = p;
       }
-      if (!isTruthyBought(info.購入済み)) allBought = false;
+      const isBought = info.購入済み === true || String(info.購入済み).toUpperCase() === "TRUE";
+      if (!isBought) {
+        allBought = false;
+      }
     });
 
-    if (maxPrio >= 1 && maxPrio <= 5) pin.classList.add(`prio-${maxPrio}`);
-    if (allBought) pin.classList.add("bought");
-    if (String(m.sname) === String(selectedSname)) pin.classList.add("selected");
+    if (maxPrio >= 1 && maxPrio <= 5) {
+      pin.classList.add(`prio-${maxPrio}`);
+    }
 
-    // 検索・未購入フィルタ判定（一致しないピンは薄くする）
-    let matchesFilter = true;
-    if (unboughtOnly) {
-      matchesFilter = userInfos.length > 0 && !allBought;
+    if (allBought) {
+      pin.classList.add("bought");
     }
-    if (matchesFilter && searchQuery) {
-      const boothMatch = String(m.booth || "").toLowerCase().includes(searchQuery);
-      const circleMatch = userInfos.some((u) =>
-        `${u.サークル名 || ""} ${u.著者 || ""} ${u.メモ || ""}`.toLowerCase().includes(searchQuery)
-      );
-      matchesFilter = boothMatch || circleMatch;
-    }
-    if (!matchesFilter && (unboughtOnly || searchQuery)) {
-      pin.classList.add("dimmed");
+
+    if (String(m.sname) === String(selectedSname)) {
+      pin.classList.add("selected");
     }
 
     pin.style.left = `${m.x}px`;
@@ -448,6 +345,7 @@ function renderApp() {
   });
 }
 
+// ピン選択時処理
 function selectCircle(mapData, userInfos) {
   selectedSname = mapData.sname;
 
@@ -460,7 +358,9 @@ function selectCircle(mapData, userInfos) {
   if (!card || !container) return;
 
   const elBooth = document.getElementById("circle-booth");
-  if (elBooth) elBooth.textContent = mapData.booth || "-";
+  if (elBooth) {
+    elBooth.textContent = mapData.booth || "-";
+  }
 
   let maxPrio = 0;
   if (userInfos && userInfos.length > 0) {
@@ -475,7 +375,7 @@ function selectCircle(mapData, userInfos) {
     elPrio.textContent = `最高優先度 ${maxPrio}`;
     const prioColors = ["#555", "#80d8ff", "#ffeb3b", "#ff9800", "#ff5252", "#d50000"];
     elPrio.style.backgroundColor = prioColors[maxPrio] || "#555";
-    elPrio.style.color = maxPrio === 1 || maxPrio === 2 ? "#000" : "#fff";
+    elPrio.style.color = (maxPrio === 1 || maxPrio === 2) ? "#000" : "#fff";
   }
 
   container.innerHTML = "";
@@ -492,27 +392,27 @@ function selectCircle(mapData, userInfos) {
       const block = document.createElement("div");
       block.className = "circle-item-block";
 
-      const isBought = isTruthyBought(info.購入済み);
-      if (isBought) block.classList.add("bought");
+      const isBought = info.購入済み === true || String(info.購入済み).toUpperCase() === "TRUE";
+      if (isBought) {
+        block.classList.add("bought");
+      }
 
-      const sideStr = escapeHtml(info.左右 ? String(info.左右).toUpperCase() : "-");
+      const sideStr = info.左右 ? String(info.左右).toUpperCase() : "-";
       const prioVal = parseInt(info.優先度 || 0, 10);
       const prioColors = ["#555", "#80d8ff", "#ffeb3b", "#ff9800", "#ff5252", "#d50000"];
       const prioBg = prioColors[prioVal] || "#555";
-      const prioColor = prioVal === 1 || prioVal === 2 ? "#000" : "#fff";
+      const prioColor = (prioVal === 1 || prioVal === 2) ? "#000" : "#fff";
 
-      const oshinagakiRaw = info.お品書き ? String(info.お品書き).trim() : "";
-      const oshinagakiUrl = sanitizeUrl(oshinagakiRaw);
+      const oshinagaki = info.お品書き ? String(info.お品書き).trim() : "";
       let oshinagakiHtml = "-";
-      if (oshinagakiUrl) {
-        oshinagakiHtml = `<button class="btn-image-view" data-img-url="${escapeHtml(oshinagakiUrl)}">📷 お品書き画像を表示</button>`;
-      } else if (oshinagakiRaw !== "") {
-        oshinagakiHtml = escapeHtml(oshinagakiRaw);
+      if (oshinagaki.startsWith("http://") || oshinagaki.startsWith("https://")) {
+        oshinagakiHtml = `<button class="btn-image-view" data-img-url="${oshinagaki}">📷 お品書き画像を表示</button>`;
+      } else if (oshinagaki !== "") {
+        oshinagakiHtml = oshinagaki;
       }
 
-      const safeUrl = sanitizeUrl(info.url);
-      const urlHtml = safeUrl
-        ? `<a href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer" class="link">開く</a>`
+      const urlHtml = (info.url && String(info.url).trim() !== "")
+        ? `<a href="${info.url}" target="_blank" rel="noopener noreferrer" class="link">開く</a>`
         : "-";
 
       block.innerHTML = `
@@ -525,23 +425,30 @@ function selectCircle(mapData, userInfos) {
             </label>
           </div>
         </div>
-        <h2 class="circle-title">${escapeHtml(info.サークル名 || "（サークル名なし）")}</h2>
-        <div class="circle-author">著者: ${escapeHtml(info.著者 || "-")}</div>
+        <h2 class="circle-title">${info.サークル名 || "（サークル名なし）"}</h2>
+        <div class="circle-author">著者: ${info.著者 || "-"}</div>
         <div class="card-body">
           <div class="info-row"><span class="label">お品書き/品目:</span><span class="value">${oshinagakiHtml}</span></div>
-          <div class="info-row"><span class="label">購入品目:</span><span class="value">${escapeHtml(info.購入品目 || "-")}</span></div>
-          <div class="info-row"><span class="label">予算・値段:</span><span class="value">${info.値段 ? `${escapeHtml(info.値段)} 円` : "-"}</span></div>
+          <div class="info-row"><span class="label">購入品目:</span><span class="value">${info.購入品目 || "-"}</span></div>
+          <div class="info-row"><span class="label">予算・値段:</span><span class="value">${info.値段 ? info.値段 + " 円" : "-"}</span></div>
           <div class="info-row"><span class="label">X (Twitter):</span><span class="value">${urlHtml}</span></div>
-          <div class="info-row"><span class="label">メモ:</span><span class="value">${escapeHtml(info.メモ || "-")}</span></div>
+          <div class="info-row"><span class="label">メモ:</span><span class="value">${info.メモ || "-"}</span></div>
         </div>
       `;
 
+      // ★リアルタイム（即時）更新イベント
       const chk = block.querySelector(".buy-chk");
       chk.addEventListener("change", (e) => {
         const checked = e.target.checked;
         info.購入済み = checked ? "TRUE" : "FALSE";
+        
+        // 1. 詳細カード内の文字（取り消し線）を一瞬で反映
         block.classList.toggle("bought", checked);
+
+        // 2. マップ上の「ピンの色（灰色化）」をピンポイント更新
         updatePinColor(mapData.sname, userInfos);
+
+        // 3. バックグラウンド（非同期）でローカルDBとGASに保存
         updatePurchaseStatus(currentUser, info.Map, info.sname, info.サークル名, checked);
       });
 
@@ -560,15 +467,22 @@ function selectCircle(mapData, userInfos) {
   card.classList.remove("hidden");
 }
 
+// ピンの色だけをピンポイント更新する関数（画面全体の再描画を回避）
 function updatePinColor(sname, userInfos) {
-  const pin = document.querySelector(`.map-pin[data-sname="${CSS.escape(String(sname))}"]`);
+  const pin = document.querySelector(`.map-pin[data-sname="${sname}"]`);
   if (!pin) return;
 
   let allBought = userInfos.length > 0;
   userInfos.forEach((info) => {
-    if (!isTruthyBought(info.購入済み)) allBought = false;
+    const isBought = info.購入済み === true || String(info.購入済み).toUpperCase() === "TRUE";
+    if (!isBought) allBought = false;
   });
-  pin.classList.toggle("bought", allBought);
+
+  if (allBought) {
+    pin.classList.add("bought");
+  } else {
+    pin.classList.remove("bought");
+  }
 }
 
 function deselectCircle() {
@@ -578,55 +492,52 @@ function deselectCircle() {
   if (card) card.classList.add("hidden");
 }
 
+// 購入状態の保存処理（通信時にスピナーを表示）
 async function updatePurchaseStatus(userName, map, sname, circleName, isBought) {
-  // 1. メモリ更新
+  // 1. メモリ上のデータを更新
   if (cachedUsersData[userName]) {
-    const target = cachedUsersData[userName].find(
-      (u) =>
-        String(u.Map) === String(map) &&
-        String(u.sname) === String(sname) &&
-        String(u.サークル名) === String(circleName)
+    const target = cachedUsersData[userName].find(u => 
+      String(u.Map) === String(map) && 
+      String(u.sname) === String(sname) && 
+      String(u.サークル名) === String(circleName)
     );
-    if (target) target.購入済み = isBought ? "TRUE" : "FALSE";
+    if (target) {
+      target.購入済み = isBought ? "TRUE" : "FALSE";
+    }
   }
 
-  // 2. ローカルキャッシュ更新
-  saveData("users", cachedUsersData).catch((err) => console.error(err));
+  // 2. ローカルキャッシュ（IndexedDB等）へ非同期書き込み
+  saveData("users", cachedUsersData).catch(err => console.error(err));
 
-  // 3. まず再送キューへ登録（失敗時・オフライン時に消えないようにする）
-  const payload = { userName, map, sname, circleName, isBought };
-  const key = `${userName}::${map}::${sname}::${circleName || ""}`;
-  await enqueuePendingUpdate(payload);
-  await updatePendingBadge();
-
-  // 4. オンラインなら即時送信、成功したらキューから削除
+  // 3. オフラインなら通信しない
   if (!navigator.onLine) return;
 
+  // 4. GASへ送信（スピナー表示）
   showLoading();
   try {
-    const res = await fetch(GAS_API_URL, {
+    await fetch(GAS_API_URL, {
       method: "POST",
       headers: { "Content-Type": "text/plain;charset=utf-8" },
-      body: JSON.stringify(payload)
+      body: JSON.stringify({
+        userName,
+        map,
+        sname,
+        circleName,
+        isBought
+      })
     });
-    const json = await res.json();
-    if (json.status === "success" || json.status === "not_found") {
-      await removePendingUpdate(key);
-    }
   } catch (err) {
-    console.error("購入状態の送信失敗（キューに保持）:", err);
+    console.error("購入状態の送信失敗:", err);
   } finally {
     hideLoading();
-    await updatePendingBadge();
   }
 }
 
 function openImageModal(imgUrl) {
-  const safeUrl = sanitizeUrl(imgUrl);
-  if (!safeUrl) return;
   const modal = document.getElementById("image-modal");
   const modalImg = document.getElementById("image-modal-img");
   if (!modal || !modalImg) return;
-  modalImg.src = safeUrl;
+
+  modalImg.src = imgUrl;
   modal.classList.remove("hidden");
 }
