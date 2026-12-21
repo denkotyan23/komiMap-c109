@@ -1,0 +1,62 @@
+/* 未送信バッジ */
+.pending-badge {
+  font-size: 11px;
+  padding: 3px 7px;
+  border-radius: 10px;
+  background: #ff9800;
+  color: #000;
+  font-weight: bold;
+}
+.pending-badge.hidden {
+  display: none;
+}
+
+/* 3段目: 検索・フィルタバー */
+.header-filters {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  font-size: 12px;
+}
+
+#search-input {
+  flex: 1;
+  min-width: 120px;
+  padding: 5px 8px;
+  border-radius: 4px;
+  border: 1px solid #444;
+  background: #2a2a2a;
+  color: #fff;
+  font-size: 12px;
+}
+
+.filter-toggle {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+  color: #ddd;
+  cursor: pointer;
+}
+
+.last-sync-text {
+  font-size: 11px;
+  color: #888;
+  white-space: nowrap;
+}
+
+/* 検索・フィルタに一致しないピンを薄く表示 */
+.map-pin.dimmed {
+  opacity: 0.18;
+}
+
+/* スマホ幅での詳細カード調整 */
+@media (max-width: 480px) {
+  .detail-card {
+    left: 10px;
+    right: 10px;
+    bottom: 10px;
+    width: auto;
+  }
+}
