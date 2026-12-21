@@ -1,5 +1,5 @@
 // GASの「ウェブアプリ URL」
-const GAS_API_URL = "https://script.google.com/macros/s/AKfycbzuVgVwjnKSfN3e2gWen2mWZ_c_mj-uQ4Ec_r1wS6ShJv3hzOQzgzbWPHMvdzTD8Ik1/exec";
+const GAS_API_URL = "https://script.google.com/macros/s/AKfycbxVkPCxWD743iS-E8fQHc9-dmSPHdn5YLgEImqdVI-8Xu42v1WeOY716_Q0030SajXn/exec";
 
 let selectedSname = null;
 let currentMapPrefix = "w12"; // エリア (w12, s12, e123, e7)
